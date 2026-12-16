@@ -9,6 +9,7 @@
 
 #include "dkc3_game.h"
 #include "dkc3_kong_tracker.h"
+#include "dkc3_pacifica.h"
 #include "dkc3_video.h"
 #include "diagnostics.h"
 #include "desktop_filter.h"
@@ -217,8 +218,14 @@ static void UpdatePerformanceLogging(bool presented, uint64_t now) {
 }
 
 static bool EnsureSaveDirectory(void) {
-  if (CreateDirectoryA("saves", NULL)) return true;
-  return GetLastError() == ERROR_ALREADY_EXISTS;
+  if (!CreateDirectoryA("saves", NULL) &&
+      GetLastError() != ERROR_ALREADY_EXISTS)
+    return false;
+  if (Dkc3PacificaEnabled() &&
+      !CreateDirectoryA(DKC3_PACIFICA_SAVE_ROOT, NULL) &&
+      GetLastError() != ERROR_ALREADY_EXISTS)
+    return false;
+  return true;
 }
 
 static bool WriteFramePpm(const char *path) {
@@ -782,6 +789,8 @@ static void ApplyOverlaySettings(RecompLauncherCSettings *settings) {
                                 Dkc3LauncherPauseCrateSpawn() != 0);
   Dkc3SetShowHiddenObjectsEnabled(updated.assist_tools != 0 &&
                                   Dkc3LauncherShowHiddenObjects() != 0);
+  Dkc3SetUnlockAllLevelsEnabled(updated.assist_tools != 0 &&
+                                Dkc3LauncherUnlockAllLevels() != 0);
   if (Dkc3VideoGetAspect() != (Dkc3VideoAspect)updated.aspect_index) {
     Dkc3VideoSetAspect((Dkc3VideoAspect)updated.aspect_index);
     memset(s_pixels, 0, sizeof s_pixels);
@@ -859,7 +868,7 @@ static int RunDesktop(const char *rom_path,
   }
 
   size_t rom_size = 0;
-  char rom_error[160];
+  char rom_error[256];
   uint8_t *rom =
       Dkc3ReadVerifiedRom(rom_path, &rom_size, rom_error, sizeof rom_error);
   if (!rom) {
@@ -873,19 +882,56 @@ static int RunDesktop(const char *rom_path,
    * changing the process working directory cannot invalidate its path. */
   (void)snesrecomp_anchor_to_exe_dir();
 
+  Dkc3PacificaSetEnabled(false);
+  RtlSetSaveRoot(NULL);
+  {
+    const char *pacifica_env = getenv("DKC3_PACIFICA");
+    const bool pacifica_forced_off =
+        pacifica_env && pacifica_env[0] && pacifica_env[0] == '0';
+    const char *env_patch = getenv("DKC3_PACIFICA_PATCH");
+    const char *patch_path = NULL;
+    if (!pacifica_forced_off) {
+      if (env_patch && env_patch[0])
+        patch_path = env_patch;
+      else if (settings && settings->rom_patch_enabled &&
+               settings->rom_patch_path[0])
+        patch_path = settings->rom_patch_path;
+    }
+    if (patch_path) {
+      const bool allow_unverified =
+          EnvironmentEnabled("DKC3_PACIFICA_ALLOW_UNVERIFIED_PATCH");
+      if (!Dkc3PacificaApplyPatchFile(rom, rom_size, patch_path,
+                                      allow_unverified, rom_error,
+                                      sizeof rom_error)) {
+        free(rom);
+        fprintf(stderr, "%s: %s\n", rom_error, patch_path);
+        MessageBoxA(NULL, rom_error, "Unable to start DKC3",
+                    MB_OK | MB_ICONERROR);
+        return 2;
+      }
+      Dkc3PacificaSetEnabled(true);
+      RtlSetSaveRoot(DKC3_PACIFICA_SAVE_ROOT);
+    }
+  }
+
   RtlRegisterGame(Dkc3GameInfo());
   if (!SnesInit(rom, (int)rom_size)) {
     fprintf(stderr, "snesrecomp rejected the verified ROM\n");
     free(rom);
     return 3;
   }
+  Dkc3PacificaConfigureRuntime();
   if (sram_enabled) {
     if (EnsureSaveDirectory()) {
       RtlReadSram();
-      fprintf(stdout, "SRAM: persistence enabled at saves/save.srm (%d bytes)\n",
-              g_sram_size);
-      (void)Dkc3KongTrackingEnable("saves/kong_letters.dat");
-      ApplyKongBadgeSetting();
+      fprintf(stdout, "SRAM: persistence enabled at %s/save.srm (%d bytes)\n",
+              RtlSaveRoot(), g_sram_size);
+      {
+        char kong_path[128];
+        (void)snprintf(kong_path, sizeof kong_path, "%s/kong_letters.dat",
+                       RtlSaveRoot());
+        (void)Dkc3KongTrackingEnable(kong_path);
+      }
     } else {
       fprintf(stderr,
               "warning: unable to create the saves directory; SRAM "
@@ -893,10 +939,13 @@ static int RunDesktop(const char *rom_path,
       sram_enabled = false;
     }
   }
+  ApplyKongBadgeSetting();
   Dkc3SetPauseCrateSpawnEnabled(settings->assist_tools != 0 &&
                                 Dkc3LauncherPauseCrateSpawn() != 0);
   Dkc3SetShowHiddenObjectsEnabled(settings->assist_tools != 0 &&
                                   Dkc3LauncherShowHiddenObjects() != 0);
+  Dkc3SetUnlockAllLevelsEnabled(settings->assist_tools != 0 &&
+                                Dkc3LauncherUnlockAllLevels() != 0);
   if (!Dkc3DesktopColorFilterInit(&s_color_filter, s_screen_filter)) {
     fprintf(stderr, "unable to initialize the %s screen-color filter\n",
             Dkc3DesktopScreenFilterName(s_screen_filter));
@@ -1134,9 +1183,9 @@ static int RunDesktop(const char *rom_path,
       int slot = Dkc3DesktopOverlaySelectedSlot(s_overlay);
       char path[128];
       RtlSaveSlotPath(slot, path, sizeof path);
-      bool loaded = RtlLoadSnapshot(path);
-      if (!loaded && slot == 0)
-        loaded = RtlLoadSnapshot(DKC3_STATE_SLOT0_LEGACY_FILE);
+      bool loaded = Dkc3LoadSnapshot(path);
+      if (!loaded && slot == 0 && !Dkc3PacificaEnabled())
+        loaded = Dkc3LoadSnapshot(DKC3_STATE_SLOT0_LEGACY_FILE);
       if (loaded) {
         char status[80];
         (void)snprintf(status, sizeof status, "Slot %d loaded.", slot + 1);
@@ -1365,7 +1414,8 @@ static int RunDesktop(const char *rom_path,
   }
   if (sram_enabled && completed_without_failure) {
     RtlWriteSram();
-    fprintf(stdout, "SRAM: wrote saves/save.srm (%d bytes)\n", g_sram_size);
+    fprintf(stdout, "SRAM: wrote %s/save.srm (%d bytes)\n",
+            RtlSaveRoot(), g_sram_size);
   }
   if (s_overlay)
     Dkc3DesktopOverlayGetSettings(s_overlay, settings);
@@ -1490,8 +1540,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance,
     (void)Dkc3LauncherReadRomCache(rom_path, sizeof rom_path);
 
   bool suppress_launcher =
-      EnvironmentEnabled("SNESRECOMP_NO_LAUNCHER") ||
-      EnvironmentEnabled("DKC3_DESKTOP_TEST_HIDDEN");
+      EnvironmentEnabled("DKC3_DESKTOP_TEST_HIDDEN") ||
+      (!force_launcher && EnvironmentEnabled("SNESRECOMP_NO_LAUNCHER"));
   bool show_launcher = !suppress_launcher &&
                        (force_launcher || !launcher_settings.skip_launcher ||
                         !rom_path[0]);
@@ -1503,7 +1553,11 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous_instance,
         &launcher_settings, rom_path, selected_rom, sizeof selected_rom,
         renderer_labels, sizeof renderer_labels / sizeof renderer_labels[0]);
     if (action == 1) return 0;
-    if (action == 0 && selected_rom[0]) {
+    if (action == 0 && launcher_settings.rom_patch_enabled &&
+        launcher_settings.rom_patch_source_path[0]) {
+      (void)snprintf(rom_path, sizeof rom_path, "%s",
+                     launcher_settings.rom_patch_source_path);
+    } else if (action == 0 && selected_rom[0]) {
       (void)snprintf(rom_path, sizeof rom_path, "%s", selected_rom);
     } else if (!rom_path[0] &&
                !SelectRom(rom_path, (DWORD)sizeof rom_path)) {

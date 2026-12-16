@@ -2,6 +2,7 @@
 
 #include "desktop_input.h"
 #include "desktop_launcher.h"
+#include "dkc3_pacifica.h"
 #include "dkc3_video.h"
 
 #include "imgui.h"
@@ -760,6 +761,18 @@ static void DrawSettingsPage(Dkc3DesktopOverlay *overlay) {
   ImGui::PopStyleColor();
 
   ImGui::Spacing();
+  ImGui::TextUnformatted("Gameplay Expansion");
+  ImGui::Separator();
+  ImGui::Text("Active mode: %s",
+              Dkc3PacificaEnabled()
+                  ? "Project: Pacifica (World 9, saves/pacifica/)"
+                  : "Vanilla DKC3 (saves/)");
+  ImGui::TextWrapped(
+      "Optional Project: Pacifica support is disabled by default. Import or "
+      "toggle a .bps/.ips patch in the pre-boot launcher (--launcher -> Mods) "
+      "before starting a new game.");
+
+  ImGui::Spacing();
   ImGui::TextUnformatted("Hotkeys");
   ImGui::Separator();
   ImGui::BulletText("Overlay: Escape (controller: Guide or Start+Back)");
@@ -781,6 +794,7 @@ static void DrawSettingsPage(Dkc3DesktopOverlay *overlay) {
     Dkc3LauncherSetKongBadges(1);
     Dkc3LauncherSetPauseCrateSpawn(0);
     Dkc3LauncherSetShowHiddenObjects(0);
+    Dkc3LauncherSetUnlockAllLevels(0);
     Dkc3DesktopOverlayModelSetAssistTools(
         &overlay->model, overlay->settings.assist_tools != 0);
   }
@@ -817,7 +831,8 @@ static void DrawAssistPage(Dkc3DesktopOverlay *overlay) {
   if (ImGui::Button(load_label, ImVec2(190.0f, 42.0f)))
     Dkc3DesktopOverlayModelRequest(
         &overlay->model, kDkc3OverlayActionLoadState);
-  ImGui::Text("Slot file: saves/dkc3s%d.sav",
+  ImGui::Text("Slot file: %s/dkc3s%d.sav",
+              Dkc3PacificaEnabled() ? DKC3_PACIFICA_SAVE_ROOT : "saves",
               overlay->model.selected_slot);
   ImGui::Separator();
   bool pause_crate_spawn = Dkc3LauncherPauseCrateSpawn() != 0;
@@ -837,6 +852,17 @@ static void DrawAssistPage(Dkc3DesktopOverlay *overlay) {
                         ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
   ImGui::TextWrapped(
       "Draws objects the game keeps invisible, such as hidden bear coins.");
+  ImGui::PopStyleColor();
+  bool unlock_all_levels = Dkc3LauncherUnlockAllLevels() != 0;
+  if (ImGui::Checkbox("Unlock all levels", &unlock_all_levels))
+    Dkc3LauncherSetUnlockAllLevels(unlock_all_levels ? 1 : 0);
+  ImGui::PushStyleColor(ImGuiCol_Text,
+                        ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+  ImGui::TextWrapped(
+      "Temporarily opens all overworld area maps, stages, bosses, caves, and "
+      "Funky's vehicles. Progress you earn while playing is saved normally; "
+      "the unlock itself is not saved and does not affect completion %% when "
+      "turned off.");
   ImGui::PopStyleColor();
   static const char *actions[] = {
       "Rewind", "Fast-forward", "Save state", "Load state"};

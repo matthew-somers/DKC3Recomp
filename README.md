@@ -182,6 +182,22 @@ during level gameplay and only to sprites that hold tiles or a palette, so
 hidden controllers such as the world map's are never drawn. K. Rool, whom the
 game hides after the final fight, also stays hidden.
 
+Also under **Assist Tools / Cheats**, **Unlock all levels** (off by default,
+remembered as `UnlockAllLevels` in `launcher.cfg` and gated behind **Enable
+Assist Tools / Cheats**) non-destructively opens all overworld area maps
+(vanilla Worlds 1–8 and Project: Pacifica World 9 when active), stages,
+bosses, Banana Bird Caves, Brothers Bear cabins, Swanky's, Wrinkly's,
+Krematoa's stages and Knautilus, Kaos Kore's cliff, and all four Funky's
+Rentals vehicles (including the Gyrocopter) without permanently modifying
+`save.srm` or inflating completion percentage (`DKC3_UNLOCK_ALL_LEVELS=1`
+enables it in headless runs). Synthetic unlock bits are applied only around
+eligible overworld and Funky's Rentals frames and stripped immediately
+afterward, so quick saves, rewind states, File Select, levels, Wrinkly's Save
+Cave, and toggling the option back off all see authentic save progression. The
+all-world and Funky's Gyrocopter paths have been checked headlessly and in a
+180-frame SDL smoke run only; a live-GUI walkthrough of all nine worlds and
+Funky's Gyrocopter menu has not yet been verified.
+
 ## Native macOS release
 
 The v0.0.6 release fixes the Windows menu bar staying on screen in
@@ -343,6 +359,37 @@ For macOS audio isolation checks, the headless runner accepts an explicit
 it with `DKC3_MSU1_GAIN=0`, `DKC3_SAVESTATE_INPUT`, and `DKC3_AUDIO_PCM` to
 capture only the remaining stock sound effects; omit the gain override to
 capture the full replacement mix.
+
+## Optional Project: Pacifica (World 9) gameplay expansion
+
+Support for importing a user-supplied
+[Project: Pacifica](https://github.com/a-dev-04/project-pacifica) `.bps` or
+`.ips` patch is built in and **disabled by default**. Because Project: Pacifica
+rebalances campaign progression (98 Bonus Coins, 47 DK Coins, Kaos Kore dual-boss
+gate) and adds World 9, enabling it routes battery SRAM and quick saves to an
+isolated directory (`saves/pacifica/`) so vanilla saves in `saves/` remain
+untouched. No Project: Pacifica code or level assets are distributed in this
+repository.
+
+1. Build your local patched ROM with Project: Pacifica's own `build.sh` /
+   `build.bat` against your clean DKC3 USA v1.0 ROM.
+2. Convert that local patched ROM into a checksum-verified `.bps` patch:
+
+   ```bash
+   python3 scripts/make_rom_patch.py \
+     --base /private/path/dkc3.sfc \
+     --patched /private/path/Project_Pacifica_Alpha.sfc \
+     --output /private/path/Project_Pacifica_Alpha.bps
+   ```
+
+3. Re-run `python scripts/generate_snesrecomp.py --rom /private/path/dkc3.sfc` so the generated C units pick
+   up the runtime-gated Pacifica overlay hooks, then rebuild.
+4. Open the launcher (or pass `--launcher`), click **Mods** in the top-right
+   header, browse to the `.bps` patch under **ROM PATCH**, enable it, and click
+   **Play** to start a new game. Disabling it restores stock DKC3 and
+   `saves/save.srm` on the next launch. For headless or scripted runs, pass
+   `DKC3_PACIFICA_PATCH=/private/path/Project_Pacifica_Alpha.bps` (or
+   `DKC3_PACIFICA=0` to force vanilla).
 
 ## Headless validation
 

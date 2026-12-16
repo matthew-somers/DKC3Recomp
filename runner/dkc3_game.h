@@ -36,8 +36,8 @@ typedef struct Dkc3TerrainPrefillStats {
    * this frame (the calibration gate). */
   uint16_t row_bytes;
   uint8_t row_match_percent;
-  /* The presentation walls and margins this frame used, and the camera
-   * region word ($0478) they were taken from. */
+  /* The presentation walls and margins from the last widened frame, and the
+   * camera region word ($0478) they were taken from. */
   uint16_t camera_region;
   uint16_t wall_left;
   uint16_t wall_right;
@@ -46,6 +46,10 @@ typedef struct Dkc3TerrainPrefillStats {
 } Dkc3TerrainPrefillStats;
 
 const RtlGameInfo *Dkc3GameInfo(void);
+/* Loads a quick-save snapshot and rejects files whose ROM mode (vanilla DKC3
+ * vs. Project: Pacifica) differs from the active session, leaving live state
+ * untouched on rejection. */
+bool Dkc3LoadSnapshot(const char *path);
 /* The game's own frame counter, the value DKC3_PREFILL_DUMP keys on. */
 unsigned Dkc3FrameCounter(void);
 /* Diagnostic: the verified row offset of a layer's alias bands this frame. */
@@ -78,6 +82,13 @@ const char *Dkc3PauseCrateHudLabel(void);
  * enables it for headless runs. */
 void Dkc3SetShowHiddenObjectsEnabled(bool enabled);
 bool Dkc3ShowHiddenObjectsEnabled(void);
+/* Enables or disables the non-destructive Assist Tools / Cheats option that
+ * opens all overworld area maps (vanilla Worlds 1-8 and Project: Pacifica
+ * World 9), stages, bosses, caves, and Funky's Rentals vehicles while leaving
+ * genuine save progression and SRAM untouched. Off by default;
+ * DKC3_UNLOCK_ALL_LEVELS=1 also enables it for headless runs. */
+void Dkc3SetUnlockAllLevelsEnabled(bool enabled);
+bool Dkc3UnlockAllLevelsEnabled(void);
 void Dkc3DrawPpuFrame(void);
 uint32_t Dkc3ResumePc(void);
 int Dkc3LastLleResult(void);
